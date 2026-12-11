@@ -55,13 +55,15 @@ class Pipeline:
 
     def run(self, document_text: str) -> MortgageExtraction:
         """Classify, then extract. Short-circuit on DocumentType.OTHER."""
-        # TODO: Run the two-pass flow:
-        #   1. Call self.classify_document(document_text). Save the result.
-        #   2. If the classified document_type is DocumentType.OTHER, raise
-        #      UnsupportedDocumentTypeError with the classification's reason.
-        #      (The error class is already imported.)
-        #   3. Otherwise return self.extract(document_text, classification.document_type).
-        raise NotImplementedError("Exercise 2: implement Pipeline.run()")
+        classification = self.classify_document(document_text)
+        log.info(
+            "Classified document as %s: %s",
+            classification.document_type.value,
+            classification.reason,
+        )
+        if classification.document_type is DocumentType.OTHER:
+            raise UnsupportedDocumentTypeError(classification.reason)
+        return self.extract(document_text, classification.document_type)
 
     def classify_document(self, document_text: str) -> Classification:
         """Pass 1: forced classifier call.
@@ -70,19 +72,17 @@ class Pipeline:
         ``tool_choice={"type": "tool", "name": <classifier name>}``. This pass
         must produce a routing decision, not free text.
         """
-        # TODO: Implement pass 1.
-        #   - Get the classifier tool definition by calling classify_document()
-        #     (the function imported from mortgage_extractor.tools).
-        #   - Call self.client.call(...) with these kwargs:
-        #       model=self.model,
-        #       max_tokens=self.max_tokens,
-        #       system=prompts.classifier_system_prompt(),
-        #       tools=[<the classifier tool definition>],
-        #       tool_choice={"type": "tool", "name": <the classifier's name>},
-        #       messages=[{"role": "user", "content": document_text}],
-        #   - Pass the response to _single_tool_use_block(..., expected_name=<classifier name>).
-        #   - Return Classification.model_validate(block.input).
-        raise NotImplementedError("Exercise 2: implement Pipeline.classify_document()")
+        tool = classify_document()
+        response = self.client.call(
+            model=self.model,
+            max_tokens=self.max_tokens,
+            system=prompts.classifier_system_prompt(),
+            tools=[tool],
+            tool_choice={"type": "tool", "name": tool["name"]},
+            messages=[{"role": "user", "content": document_text}],
+        )
+        block = _single_tool_use_block(response, expected_name=tool["name"])
+        return Classification.model_validate(block.input)
 
     def extract(
         self,
@@ -96,27 +96,34 @@ class Pipeline:
         meaningful — with a single tool registered, the API would behave the
         same as forced.
         """
-        # TODO: Implement pass 2.
-        #   - Defensive guard: if doc_type is DocumentType.OTHER, raise
-        #     UnsupportedDocumentTypeError immediately with a message that
-        #     says extract() should not be called for OTHER (the classifier
-        #     short-circuits earlier). This guard makes extract() safe for
-        #     callers who bypass run().
-        #   - Build tools = [doc_type_extractor(doc_type), flag_for_review()].
-        #   - Call self.client.call(...) with:
-        #       model=self.model,
-        #       max_tokens=self.max_tokens,
-        #       system=prompts.extractor_system_prompt(doc_type),
-        #       tools=tools,
-        #       tool_choice={"type": "any"},
-        #       messages=[{"role": "user", "content": document_text}],
-        #   - Pass the response to _single_tool_use_block(response).
-        #   - If the block.name is "flag_for_review", raise FlaggedForReviewError
-        #     with the reason from block.input.
-        #   - If the block.name is the doc-type extractor's name, return
-        #     MortgageExtraction.model_validate(block.input).
-        #   - Otherwise raise ExtractionError because an unexpected tool was called.
-        raise NotImplementedError("Exercise 2: implement Pipeline.extract()")
+        if doc_type is DocumentType.OTHER:
+            raise UnsupportedDocumentTypeError(
+                "extract() should not be called for DocumentType.OTHER; "
+                "the classifier short-circuits before extraction"
+            )
+
+        extractor = doc_type_extractor(doc_type)
+        escape_hatch = flag_for_review()
+        tools: list[ToolDefinition] = [extractor, escape_hatch]
+        response = self.client.call(
+            model=self.model,
+            max_tokens=self.max_tokens,
+            system=prompts.extractor_system_prompt(doc_type),
+            tools=tools,
+            tool_choice={"type": "any"},
+            messages=[{"role": "user", "content": document_text}],
+        )
+        block = _single_tool_use_block(response)
+
+        if block.name == escape_hatch["name"]:
+            reason = str(block.input.get("reason", "")) if isinstance(block.input, dict) else ""
+            raise FlaggedForReviewError(reason)
+        if block.name == extractor["name"]:
+            return MortgageExtraction.model_validate(block.input)
+        raise ExtractionError(
+            f"Unexpected tool call {block.name!r}; expected "
+            f"{extractor['name']!r} or {escape_hatch['name']!r}"
+        )
 
 
 def _single_tool_use_block(
@@ -130,11 +137,18 @@ def _single_tool_use_block(
     text. Walk ``response.content`` looking for ``ToolUseBlock`` entries; if
     ``expected_name`` is set, narrow to matching blocks.
     """
-    # TODO: Implement the tool-use extractor.
-    #   - Filter response.content for instances of ToolUseBlock.
-    #   - If there are none, raise ExtractionError with a message that lists
-    #     the actual content-block types received (e.g. ["TextBlock"]).
-    #   - If expected_name is None, return the first tool-use block.
-    #   - Otherwise return the first block whose .name == expected_name. If
-    #     none match, raise ExtractionError naming the block names received.
-    raise NotImplementedError("Exercise 2: implement _single_tool_use_block()")
+    blocks = [b for b in response.content if isinstance(b, ToolUseBlock)]
+    if not blocks:
+        received = [type(b).__name__ for b in response.content]
+        raise ExtractionError(
+            f"Response contained no tool_use block; received content blocks: {received}"
+        )
+    if expected_name is None:
+        return blocks[0]
+    for block in blocks:
+        if block.name == expected_name:
+            return block
+    raise ExtractionError(
+        f"Expected a call to {expected_name!r}; received tool calls: "
+        f"{[b.name for b in blocks]}"
+    )
