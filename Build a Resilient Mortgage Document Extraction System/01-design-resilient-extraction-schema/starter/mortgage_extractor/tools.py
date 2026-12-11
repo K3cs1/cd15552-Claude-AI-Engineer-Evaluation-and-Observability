@@ -17,6 +17,14 @@ from typing import TypedDict
 from mortgage_extractor.models import DocumentType
 from mortgage_extractor.schema import JsonSchema, mortgage_data_schema
 
+_EXTRACTION_RULES = (
+    "Extract only what the document states. When the document does not state a "
+    "field, emit null for it: never infer, estimate, or compute a value the "
+    "document does not print. For categorical fields, when none of the enum "
+    'values fits, emit "other" and copy the document\'s own wording into the '
+    "sibling *_detail field."
+)
+
 
 class ToolDefinition(TypedDict):
     name: str
@@ -30,14 +38,15 @@ def extract_mortgage_data() -> ToolDefinition:
     The tool's input_schema is the full mortgage_data_schema. The description
     is the model's read-once instruction sheet for what the tool extracts.
     """
-    # TODO: Return a ToolDefinition with:
-    #   - name: "extract_mortgage_data"
-    #   - description: a short paragraph that names the tool's job AND
-    #     instructs the model to (a) emit null for fields the document does
-    #     not state, and (b) emit "other" plus a *_detail value when a
-    #     categorical enum value does not fit.
-    #   - input_schema: the result of mortgage_data_schema()
-    raise NotImplementedError("Exercise 1: implement extract_mortgage_data()")
+    return {
+        "name": "extract_mortgage_data",
+        "description": (
+            "Record the borrower, property, loan, and income details stated in a "
+            "mortgage document (loan application, appraisal, or income "
+            "verification). " + _EXTRACTION_RULES
+        ),
+        "input_schema": mortgage_data_schema(),
+    }
 
 
 def classify_document() -> ToolDefinition:
@@ -47,13 +56,29 @@ def classify_document() -> ToolDefinition:
     one-sentence reason. The reason is what surfaces in
     ``UnsupportedDocumentTypeError`` when the type is ``"other"``.
     """
-    # TODO: Return a ToolDefinition with:
-    #   - name: "classify_document"
-    #   - description: short instruction to classify into loan_application,
-    #     appraisal, income_verification, or other.
-    #   - input_schema: an object schema with a "document_type" enum field
-    #     (the four values above) and a "reason" string field; both required.
-    raise NotImplementedError("Exercise 1: implement classify_document()")
+    return {
+        "name": "classify_document",
+        "description": (
+            "Classify the mortgage document as loan_application, appraisal, "
+            "income_verification, or other (anything that is none of the three), "
+            "and give a one-sentence reason citing what in the document decided it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "document_type": {
+                    "type": "string",
+                    "enum": [t.value for t in DocumentType],
+                    "description": "The document's type.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "One sentence explaining the classification.",
+                },
+            },
+            "required": ["document_type", "reason"],
+        },
+    }
 
 
 def doc_type_extractor(doc_type: DocumentType) -> ToolDefinition:
@@ -68,13 +93,19 @@ def doc_type_extractor(doc_type: DocumentType) -> ToolDefinition:
     license to fabricate when the document is silent. Pick what each document
     type *carries*, not what would be nice to have.
     """
-    # TODO: Build a ToolDefinition whose:
-    #   - name is f"extract_{doc_type.value}"
-    #   - description tells the model this is the {doc_type} extractor and
-    #     repeats the null / "other" + *_detail rules
-    #   - input_schema is mortgage_data_schema() with its top-level "required"
-    #     list narrowed by _required_sections_for(doc_type)
-    raise NotImplementedError("Exercise 1: implement doc_type_extractor()")
+    input_schema = mortgage_data_schema()
+    input_schema["required"] = _required_sections_for(doc_type)
+    label = doc_type.value.replace("_", " ")
+    return {
+        "name": f"extract_{doc_type.value}",
+        "description": (
+            f"Extractor for {label} documents. Record the mortgage details this "
+            f"{label} states; populate the required sections "
+            f"({', '.join(input_schema['required'])}) and include any other section "
+            "only if the document actually describes it. " + _EXTRACTION_RULES
+        ),
+        "input_schema": input_schema,
+    }
 
 
 def flag_for_review() -> ToolDefinition:
@@ -85,9 +116,24 @@ def flag_for_review() -> ToolDefinition:
     is what makes ``"any"`` meaningful — with only one tool registered, the
     API behaves the same as forced.
     """
-    # TODO: Return a ToolDefinition named "flag_for_review" with a "reason"
-    # string field in input_schema (required).
-    raise NotImplementedError("Exercise 1: implement flag_for_review()")
+    return {
+        "name": "flag_for_review",
+        "description": (
+            "Flag the document for human review instead of extracting it. Use this "
+            "when the document is unreadable, is not the expected document type, or "
+            "cannot be extracted without guessing required values."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "description": "Why the document cannot be extracted reliably.",
+                },
+            },
+            "required": ["reason"],
+        },
+    }
 
 
 def _required_sections_for(doc_type: DocumentType) -> list[str]:
@@ -98,14 +144,14 @@ def _required_sections_for(doc_type: DocumentType) -> list[str]:
     document identifies the borrower and reports their income; it typically
     does not state the loan amount or describe the property.
     """
-    # TODO: Return the required-sections list for each DocumentType:
-    #   LOAN_APPLICATION -> ["borrower", "property", "loan"]
-    #   APPRAISAL        -> ["property"]
-    #   INCOME_VERIFICATION -> ["borrower", "income"]
-    #   OTHER            -> raise ValueError (this function should never be
-    #                       called with OTHER; Exercise 2 short-circuits at
-    #                       classify time)
-    raise NotImplementedError("Exercise 1: implement _required_sections_for()")
+    sections = {
+        DocumentType.LOAN_APPLICATION: ["borrower", "property", "loan"],
+        DocumentType.APPRAISAL: ["property"],
+        DocumentType.INCOME_VERIFICATION: ["borrower", "income"],
+    }
+    if doc_type not in sections:
+        raise ValueError(f"No extractor is defined for document type {doc_type.value!r}")
+    return list(sections[doc_type])
 
 
 __all__ = [
