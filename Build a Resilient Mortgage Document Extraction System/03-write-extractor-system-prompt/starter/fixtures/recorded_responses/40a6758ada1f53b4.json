@@ -1,0 +1,310 @@
+{
+  "request": {
+    "max_tokens": 1500,
+    "messages": [
+      {
+        "content": "================================================================================\n            UNIFORM RESIDENTIAL APPRAISAL REPORT (FORM 1004)\n              Cascade Valuation Services - AMC Platform Print\n================================================================================\nReport ID:           CVS-2026-048217\nDate of Report:      May 14, 2026\nEffective Date:      May 12, 2026\nIntended Use:        Mortgage finance transaction\nIntended User:       Meridian Trust Bank, N.A.\nLender/Client:       Meridian Trust Bank, N.A. - Loan #MT-7740921\nBorrower:            Hartwell, J. and Hartwell, M.\n\n--------------------------------------------------------------------------------\nSUBJECT PROPERTY\n--------------------------------------------------------------------------------\nProperty Address:    4827 Brookhaven Court\nCity / State / Zip:  Fairhope, NC 28734\nCounty:              Macon\nLegal Description:   Lot 14, Block C, Brookhaven Estates Subdivision, Phase II\nAPN / Tax ID:        07-4421-014\nProperty Type:       Single Family\nOccupancy:           Owner-Occupied\nYear Built:          1998\nEffective Age:       18 years\nLot Size:            0.46 acres (approx. 20,037 sq ft)\nZoning:              R-1 Single Family Residential (legal conforming)\nSite Utilities:      Public water, public sewer, electric, natural gas\n\n--------------------------------------------------------------------------------\nIMPROVEMENTS\n--------------------------------------------------------------------------------\nDesign / Style:      Two-story Traditional\nFoundation:          Poured concrete, full basement (partially finished)\nExterior Walls:      Brick veneer / fiber-cement siding (avg condition)\nRoof:                Architectural asphalt shingle, ~6 yrs remaining life\nTotal Rooms:         8     Bedrooms: 4     Bathrooms: 2.5\nGross Living Area:   approximately 2,400 sq ft (above-grade finished)\nBasement:            ~900 sq ft total, ~400 sq ft finished rec room\nGarage:              2-car attached, 441 sq ft\nHeating / Cooling:   Forced air gas furnace / central electric AC\nOverall Condition:   C3 - Well maintained, no deferred maintenance noted\nQuality of Const.:   Q4 - Builder grade, average market appeal\n\n--------------------------------------------------------------------------------\nNEIGHBORHOOD\n--------------------------------------------------------------------------------\nLocation:            Suburban    Built-Up: Over 75%    Growth: Stable\nProperty Values:     Stable      Demand/Supply: In balance    Marketing: 3-6 mo\nPrice Range:         $295,000 to $475,000     Predominant: $385,000\nAge Range:           12 - 30 years            Predominant: 22 years\nThe subject is located in the Brookhaven Estates subdivision, a well-established\nresidential pocket on the north side of Fairhope. Schools are highly rated\n(Macon County USD). No adverse external influences observed. Comparable sales\nwere drawn from within 1.2 miles of the subject within the past 6 months.\n\n--------------------------------------------------------------------------------\nSALES COMPARISON APPROACH\n--------------------------------------------------------------------------------\n                       SUBJECT         COMP #1         COMP #2         COMP #3\nAddress           4827 Brookhaven  4811 Brookhaven  102 Pine Ridge  3340 Oakmoor\nProximity              ---           0.08 mi          0.71 mi         1.14 mi\nSale Price             ---          $412,500         $398,000        $425,000\nGLA (sq ft)          ~2,400          2,365            2,310           2,512\nSale Date              ---          03/2026          04/2026         02/2026\nAdj. Sale Price        ---          $410,200         $402,750        $415,800\nNet Adjustment %       ---           -0.6%           +1.2%            -2.2%\n\nReconciled value via Sales Comparison Approach: $410,000\n\n--------------------------------------------------------------------------------\nCOST APPROACH (Summary)\n--------------------------------------------------------------------------------\nSite Value Estimate:                                     $  72,000\nDwelling Replacement Cost New (2,400 sf @ $152/sf):      $ 364,800\nGarage / Basement Finish:                                $  38,500\nLess Depreciation (Physical, ~18 yrs):                  ($  71,300)\nIndicated Value by Cost Approach:                        $ 404,000\n\n--------------------------------------------------------------------------------\nINCOME APPROACH\n--------------------------------------------------------------------------------\nNot developed - not applicable for owner-occupied single family residence in\nthis market segment. Rental data insufficient to support a GRM analysis.\n\n--------------------------------------------------------------------------------\nRECONCILIATION & FINAL VALUE\n--------------------------------------------------------------------------------\nPrimary weight assigned to the Sales Comparison Approach given availability of\nstrong, recent, proximate comparables. Cost Approach used as supporting\nindicator. The three comparables bracket the subject in size, age, and quality.\n\nFINAL APPRAISED VALUE (As-Is, Market Value):    $ 410,000\n                                                =========\n\n--------------------------------------------------------------------------------\nAPPRAISER CERTIFICATION\n--------------------------------------------------------------------------------\nAppraiser:           Daniel R. Coachman, SRA\nLicense Type:        Certified Residential Real Property Appraiser\nLicense Number:      NC-A-6628194\nLicense State:       North Carolina\nLicense Expires:     06/30/2027\nSignature Date:      May 14, 2026\nFirm:                Cascade Valuation Services, LLC\n                     1820 Sycamore Blvd, Suite 210, Asheville, NC 28801\n\nThis appraisal was prepared in conformity with USPAP 2024-2025 and the\napplicable Fannie Mae Selling Guide requirements for Form 1004.\n================================================================================\n                              END OF REPORT\n================================================================================\n",
+        "role": "user"
+      }
+    ],
+    "model": "claude-haiku-4-5-20251001",
+    "system": "You are a data extractor for a mortgage lender, reading a single appraisal document. Call the `extract_appraisal` tool exactly once with the structured data, using null for any field the document does not explicitly state and omitting optional sections it does not describe. If the document is unreadable, call `flag_for_review` instead.\n\nNormalization rules (these change how a stated value is written, never whether it was stated):\n- Square footage: a plain integer with no separators, units, or qualifiers. \"about 2,400 sq ft\" \u2192 2400; \"~1,850 SF\" \u2192 1850.\n- Currency: a plain number in dollars with no symbol or separators. \"$485,000\" \u2192 485000.0; \"$1,250.50\" \u2192 1250.5.\n- Percentage: a decimal fraction, not the percent figure. \"6.5%\" \u2192 0.065; \"6.875%\" \u2192 0.06875.\n- Dates: ISO 8601 (YYYY-MM-DD). \"March 4, 1985\" \u2192 \"1985-03-04\".\n- Loan terms: an integer number of months. \"30 years\" \u2192 360.\n- Approximate wording (\"about\", \"approximately\", \"~\") still counts as stated: drop the qualifier and keep the number. A range or a bare adjective (\"2,200 to 2,600 sq ft\", \"spacious\") does not state a single value: return null.\n\nThe examples below show the arguments to pass to the extraction tool. Their values are illustrative; never copy them into a real extraction.\n\n<example name=\"clean-paystub\">\n<input>\nEmployee: Alicia Moreno\nPay Period: 03/01/2026 - 03/31/2026 (Monthly)\nBase Salary            6,200.00\nBonus                    500.00    YTD 1,500.00\nCommission               800.00\nOvertime                 300.00\nCar Allowance            200.00\nTotal Monthly Earnings 8,000.00\n</input>\n<reasoning>\nThe pay period is monthly and every component is printed on its own line, so each one maps directly to its own field. The car allowance is not base, bonus, commission, or overtime, so it belongs in other_monthly rather than being folded into base_monthly. The bonus line has two figures: the current one is bonus_monthly and the YTD one is bonus_ytd. The total is copied as stated.\n</reasoning>\n<output>\n{\"borrower\": {\"full_name\": \"Alicia Moreno\"}, \"income\": {\"base_monthly\": 6200.0, \"bonus_monthly\": 500.0, \"bonus_ytd\": 1500.0, \"commission_monthly\": 800.0, \"overtime_monthly\": 300.0, \"other_monthly\": 200.0, \"stated_monthly_total\": 8000.0}}\n</output>\n</example>\n\n<example name=\"missing-bonus\">\n<input>\nEmployee: Terrence Okafor\nPay Period: 02/01/2026 - 02/28/2026 (Monthly)\nBase Salary            4,750.00\nOvertime                 210.00\nTotal Monthly Earnings 4,960.00\n</input>\n<reasoning>\nbonus_monthly and bonus_ytd are null because the document never mentions a bonus. Returning 0 is the tempting alternative, but a fabricated zero would tell the underwriter that the employer reported zero bonus, when in fact the document reported nothing. The components already add up to the total, but that is not a statement about bonus either. Commission and other earnings are null for the same reason.\n</reasoning>\n<output>\n{\"borrower\": {\"full_name\": \"Terrence Okafor\"}, \"income\": {\"base_monthly\": 4750.0, \"bonus_monthly\": null, \"bonus_ytd\": null, \"commission_monthly\": null, \"overtime_monthly\": 210.0, \"other_monthly\": null, \"stated_monthly_total\": 4960.0}}\n</output>\n</example>\n\n<example name=\"informal-square-footage\">\n<input>\nAppraisal Summary\nSubject: 91 Larkspur Lane, Dayton, OH 45419\nType: Converted barn residence\nThe home offers about 2,400 sq ft of living space above grade, plus a large unfinished basement.\nAppraised Value: $312,000\n</input>\n<reasoning>\n\"about 2,400 sq ft\" is an explicit statement of size in informal wording, so gross_living_area_sqft is the integer 2400. Returning the string \"about 2,400 sq ft\" would break the numeric field, and returning null would discard a stated value. The basement is not living area and has no stated size, so it is ignored. A converted barn matches no listed property type, so property_type is \"other\" with the document's wording in property_type_detail; choosing single_family would be a guess. Year built, occupancy, and HOA dues are not stated, so they are null.\n</reasoning>\n<output>\n{\"property\": {\"address\": \"91 Larkspur Lane, Dayton, OH 45419\", \"property_type\": \"other\", \"property_type_detail\": \"Converted barn residence\", \"occupancy_type\": null, \"occupancy_type_detail\": null, \"year_built\": null, \"gross_living_area_sqft\": 2400, \"hoa_dues_monthly\": null, \"appraised_value\": 312000.0}}\n</output>\n</example>\n\n<example name=\"total-mismatch\">\n<input>\nEmployee: Renee Castellano\nPay Period: 01/01/2026 - 01/31/2026 (Monthly)\nBase Salary            5,000.00\nCommission             1,100.00\nOvertime                 250.00\nTotal Monthly Earnings 6,850.00\n</input>\n<reasoning>\nThe components add up to 6,350.00 but the document states 6,850.00. stated_monthly_total is 6850.0 because the field records what the document says, not what it should have said. Changing it to 6350.0, or inventing a 500.00 bonus or other amount to close the gap, would hide the discrepancy the underwriter needs to see. The validator compares the figures later; the extractor only reports them.\n</reasoning>\n<output>\n{\"borrower\": {\"full_name\": \"Renee Castellano\"}, \"income\": {\"base_monthly\": 5000.0, \"bonus_monthly\": null, \"bonus_ytd\": null, \"commission_monthly\": 1100.0, \"overtime_monthly\": 250.0, \"other_monthly\": null, \"stated_monthly_total\": 6850.0}}\n</output>\n</example>\n",
+    "tool_choice": {
+      "type": "any"
+    },
+    "tools": [
+      {
+        "description": "Extract structured mortgage data from a appraisal document. Use null for any field not explicitly stated. When a categorical field's value is not in the listed enum, emit 'other' and write the actual value into the corresponding *_detail field.",
+        "input_schema": {
+          "properties": {
+            "borrower": {
+              "properties": {
+                "coborrower_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "date_of_birth": {
+                  "description": "ISO 8601 date (YYYY-MM-DD).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "full_name": {
+                  "type": "string"
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ssn_last4": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "full_name"
+              ],
+              "type": "object"
+            },
+            "income": {
+              "properties": {
+                "base_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "bonus_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "bonus_ytd": {
+                  "description": "Year-to-date bonus. Tracked separately from `bonus_monthly` so the YTD column on a paystub can be captured even when the current period had no bonus.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "commission_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "other_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "overtime_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "stated_monthly_total": {
+                  "description": "Total monthly income as stated by the document, extracted verbatim. The validator cross-checks this against the sum of the per-component monthly fields above.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "loan": {
+              "properties": {
+                "amount": {
+                  "type": "number"
+                },
+                "interest_rate": {
+                  "description": "Decimal rate, e.g. 0.0625 for 6.25%.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "loan_program": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "loan_purpose": {
+                  "enum": [
+                    "purchase",
+                    "refinance_rate_term",
+                    "refinance_cash_out",
+                    "other",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "loan_purpose_detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "term_months": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "amount"
+              ],
+              "type": "object"
+            },
+            "property": {
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "appraised_value": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "gross_living_area_sqft": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "hoa_dues_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "occupancy_type": {
+                  "enum": [
+                    "primary_residence",
+                    "second_home",
+                    "investment",
+                    "other",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occupancy_type_detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "property_type": {
+                  "enum": [
+                    "single_family",
+                    "condo",
+                    "townhouse",
+                    "multi_family_2_4_unit",
+                    "manufactured",
+                    "planned_unit_development",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "property_type_detail": {
+                  "description": "Free-text description when property_type is 'other'. Null when property_type is a known value.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "year_built": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "address",
+                "property_type"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "property"
+          ],
+          "type": "object"
+        },
+        "name": "extract_appraisal"
+      },
+      {
+        "description": "Call this when the document is too unclear, damaged, or off-topic to extract confidently. Provide a one-sentence reason.",
+        "input_schema": {
+          "properties": {
+            "reason": {
+              "description": "One sentence describing why extraction is not possible.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "type": "object"
+        },
+        "name": "flag_for_review"
+      }
+    ]
+  },
+  "response": {
+    "container": null,
+    "content": [
+      {
+        "caller": {
+          "type": "direct"
+        },
+        "id": "toolu_01NzvzFjxD7xXc7kVZacBABM",
+        "input": {
+          "borrower": {
+            "full_name": "Hartwell, J. and Hartwell, M."
+          },
+          "property": {
+            "address": "4827 Brookhaven Court, Fairhope, NC 28734",
+            "appraised_value": 410000.0,
+            "gross_living_area_sqft": 2400,
+            "occupancy_type": "primary_residence",
+            "property_type": "single_family",
+            "year_built": 1998
+          }
+        },
+        "name": "extract_appraisal",
+        "toolset_name": null,
+        "type": "tool_use"
+      }
+    ],
+    "diagnostics": null,
+    "id": "msg_011ChwgqzVRDDZ4PxAj7cxaA",
+    "model": "claude-haiku-4-5-20251001",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "not_available",
+      "input_tokens": 4505,
+      "output_tokens": 173,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

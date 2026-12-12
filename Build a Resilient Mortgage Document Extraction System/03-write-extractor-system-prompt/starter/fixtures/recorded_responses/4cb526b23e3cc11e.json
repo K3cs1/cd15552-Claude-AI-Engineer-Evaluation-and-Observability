@@ -1,0 +1,312 @@
+{
+  "request": {
+    "max_tokens": 1500,
+    "messages": [
+      {
+        "content": "==============================================================\n   MERIDIAN LOGISTICS GROUP, INC.\n   1450 Harborview Parkway, Suite 300\n   Columbus, OH  43215\n   EIN: 47-XXXXXXX\n==============================================================\n   Payroll processed by ADP Workforce Now (R)\n   Earnings Statement\n--------------------------------------------------------------\n Employee:        Daniel R. Whitfield\n Employee ID:     MLG-008421\n Address:         2178 Brookline Ave, Apt 4B\n                  Columbus, OH 43202\n Department:      Operations - Distribution\n Job Title:       Senior Logistics Analyst\n Pay Rate:        $5,673.08 / bi-weekly  (Salary, Exempt)\n Annual Salary:   $147,500.00\n Filing Status:   Single   Allowances: 1\n--------------------------------------------------------------\n Pay Period:      04/27/2026  -  05/10/2026\n Pay Date:        05/15/2026\n Check No.:       0049217\n Deposit:         Direct Deposit (xxxx-4188)\n==============================================================\n\n EARNINGS              RATE      HOURS    CURRENT       YTD\n --------------------------------------------------------------\n Regular Salary       Salary       80.00  5,673.08   51,057.72\n Holiday Pay          Salary        0.00      0.00    2,269.23\n PTO - Vacation       Salary        0.00      0.00    1,418.27\n --------------------------------------------------------------\n GROSS PAY                              5,673.08   54,745.22\n\n TAXES & WITHHOLDINGS                   CURRENT       YTD\n --------------------------------------------------------------\n Federal Income Tax                       854.41    8,244.36\n Social Security (OASDI)                  351.73    3,394.20\n Medicare                                  82.26      793.81\n OH State Income Tax                      183.65    1,772.18\n Columbus City Tax (2.5%)                 141.83    1,368.63\n --------------------------------------------------------------\n TOTAL TAXES                            1,613.88   15,573.18\n\n PRE-TAX DEDUCTIONS                     CURRENT       YTD\n --------------------------------------------------------------\n 401(k) Contribution (6%)                 340.38    3,284.71\n Medical - Anthem PPO                     142.50    1,567.50\n Dental - Delta Dental                     18.40      202.40\n --------------------------------------------------------------\n TOTAL DEDUCTIONS                         501.28    5,054.61\n\n==============================================================\n NET PAY (this period):                            $3,557.92\n YTD NET PAY:                                     $34,117.43\n==============================================================\n\n Notes:\n   - Next scheduled pay date: 05/29/2026\n   - Questions? Contact Payroll at payroll@meridianlogistics.example\n   - Retain this statement for your records.\n\n *** End of Earnings Statement ***\n",
+        "role": "user"
+      }
+    ],
+    "model": "claude-haiku-4-5-20251001",
+    "system": "You are a data extractor for a mortgage lender, reading a single income_verification document such as a paystub or employer letter. Call the `extract_income_verification` tool exactly once with the structured data. If the document is unreadable, call `flag_for_review` instead.\n\nExtraction criteria:\n1. Return null for any field not explicitly stated in the document. Do not infer, default, or fabricate. A zero is a stated value: return 0 only when the document itself prints a zero for that item.\n2. Keep income components separate. Base salary or regular wages go in base_monthly, bonuses in bonus_monthly, commissions in commission_monthly, overtime in overtime_monthly, and any other earnings (such as allowances) in other_monthly. Never fold one component into another, and never put a year-to-date figure in a *_monthly field; a year-to-date bonus goes in bonus_ytd.\n3. Fill *_monthly fields and stated_monthly_total only from amounts the document states as monthly. Do not convert weekly, bi-weekly, semi-monthly, or annual amounts to monthly ones; return null instead.\n4. Copy stated_monthly_total exactly as the document states it, even when it disagrees with the sum of the components. Do not correct the total, adjust a component, or add a balancing amount; a downstream validator reports the discrepancy.\n5. When a categorical value does not fit any listed enum member, return \"other\" and write the document's own wording in the matching *_detail field. When the value is a listed member, the *_detail field is null.\n6. Numeric fields receive JSON numbers, never strings: 5200.0, not \"$5,200.00\" or \"5200\".\n7. Omit the property and loan sections entirely when the document does not describe them. Do not invent placeholder values to satisfy a section's required fields.\n\nNormalization rules (these change how a stated value is written, never whether it was stated):\n- Square footage: a plain integer with no separators, units, or qualifiers. \"about 2,400 sq ft\" \u2192 2400; \"~1,850 SF\" \u2192 1850.\n- Currency: a plain number in dollars with no symbol or separators. \"$485,000\" \u2192 485000.0; \"$1,250.50\" \u2192 1250.5.\n- Percentage: a decimal fraction, not the percent figure. \"6.5%\" \u2192 0.065; \"6.875%\" \u2192 0.06875.\n- Dates: ISO 8601 (YYYY-MM-DD). \"March 4, 1985\" \u2192 \"1985-03-04\".\n- Loan terms: an integer number of months. \"30 years\" \u2192 360.\n- Approximate wording (\"about\", \"approximately\", \"~\") still counts as stated: drop the qualifier and keep the number. A range or a bare adjective (\"2,200 to 2,600 sq ft\", \"spacious\") does not state a single value: return null.\n\nThe examples below show the arguments to pass to the extraction tool. Their values are illustrative; never copy them into a real extraction.\n\n<example name=\"clean-paystub\">\n<input>\nEmployee: Alicia Moreno\nPay Period: 03/01/2026 - 03/31/2026 (Monthly)\nBase Salary            6,200.00\nBonus                    500.00    YTD 1,500.00\nCommission               800.00\nOvertime                 300.00\nCar Allowance            200.00\nTotal Monthly Earnings 8,000.00\n</input>\n<reasoning>\nThe pay period is monthly and every component is printed on its own line, so each one maps directly to its own field. The car allowance is not base, bonus, commission, or overtime, so it belongs in other_monthly rather than being folded into base_monthly. The bonus line has two figures: the current one is bonus_monthly and the YTD one is bonus_ytd. The total is copied as stated.\n</reasoning>\n<output>\n{\"borrower\": {\"full_name\": \"Alicia Moreno\"}, \"income\": {\"base_monthly\": 6200.0, \"bonus_monthly\": 500.0, \"bonus_ytd\": 1500.0, \"commission_monthly\": 800.0, \"overtime_monthly\": 300.0, \"other_monthly\": 200.0, \"stated_monthly_total\": 8000.0}}\n</output>\n</example>\n\n<example name=\"missing-bonus\">\n<input>\nEmployee: Terrence Okafor\nPay Period: 02/01/2026 - 02/28/2026 (Monthly)\nBase Salary            4,750.00\nOvertime                 210.00\nTotal Monthly Earnings 4,960.00\n</input>\n<reasoning>\nbonus_monthly and bonus_ytd are null because the document never mentions a bonus. Returning 0 is the tempting alternative, but a fabricated zero would tell the underwriter that the employer reported zero bonus, when in fact the document reported nothing. The components already add up to the total, but that is not a statement about bonus either. Commission and other earnings are null for the same reason.\n</reasoning>\n<output>\n{\"borrower\": {\"full_name\": \"Terrence Okafor\"}, \"income\": {\"base_monthly\": 4750.0, \"bonus_monthly\": null, \"bonus_ytd\": null, \"commission_monthly\": null, \"overtime_monthly\": 210.0, \"other_monthly\": null, \"stated_monthly_total\": 4960.0}}\n</output>\n</example>\n\n<example name=\"informal-square-footage\">\n<input>\nAppraisal Summary\nSubject: 91 Larkspur Lane, Dayton, OH 45419\nType: Converted barn residence\nThe home offers about 2,400 sq ft of living space above grade, plus a large unfinished basement.\nAppraised Value: $312,000\n</input>\n<reasoning>\n\"about 2,400 sq ft\" is an explicit statement of size in informal wording, so gross_living_area_sqft is the integer 2400. Returning the string \"about 2,400 sq ft\" would break the numeric field, and returning null would discard a stated value. The basement is not living area and has no stated size, so it is ignored. A converted barn matches no listed property type, so property_type is \"other\" with the document's wording in property_type_detail; choosing single_family would be a guess. Year built, occupancy, and HOA dues are not stated, so they are null.\n</reasoning>\n<output>\n{\"property\": {\"address\": \"91 Larkspur Lane, Dayton, OH 45419\", \"property_type\": \"other\", \"property_type_detail\": \"Converted barn residence\", \"occupancy_type\": null, \"occupancy_type_detail\": null, \"year_built\": null, \"gross_living_area_sqft\": 2400, \"hoa_dues_monthly\": null, \"appraised_value\": 312000.0}}\n</output>\n</example>\n\n<example name=\"total-mismatch\">\n<input>\nEmployee: Renee Castellano\nPay Period: 01/01/2026 - 01/31/2026 (Monthly)\nBase Salary            5,000.00\nCommission             1,100.00\nOvertime                 250.00\nTotal Monthly Earnings 6,850.00\n</input>\n<reasoning>\nThe components add up to 6,350.00 but the document states 6,850.00. stated_monthly_total is 6850.0 because the field records what the document says, not what it should have said. Changing it to 6350.0, or inventing a 500.00 bonus or other amount to close the gap, would hide the discrepancy the underwriter needs to see. The validator compares the figures later; the extractor only reports them.\n</reasoning>\n<output>\n{\"borrower\": {\"full_name\": \"Renee Castellano\"}, \"income\": {\"base_monthly\": 5000.0, \"bonus_monthly\": null, \"bonus_ytd\": null, \"commission_monthly\": 1100.0, \"overtime_monthly\": 250.0, \"other_monthly\": null, \"stated_monthly_total\": 6850.0}}\n</output>\n</example>\n",
+    "tool_choice": {
+      "type": "any"
+    },
+    "tools": [
+      {
+        "description": "Extract structured mortgage data from a income_verification document. Use null for any field not explicitly stated. When a categorical field's value is not in the listed enum, emit 'other' and write the actual value into the corresponding *_detail field.",
+        "input_schema": {
+          "properties": {
+            "borrower": {
+              "properties": {
+                "coborrower_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "date_of_birth": {
+                  "description": "ISO 8601 date (YYYY-MM-DD).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "full_name": {
+                  "type": "string"
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ssn_last4": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "full_name"
+              ],
+              "type": "object"
+            },
+            "income": {
+              "properties": {
+                "base_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "bonus_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "bonus_ytd": {
+                  "description": "Year-to-date bonus. Tracked separately from `bonus_monthly` so the YTD column on a paystub can be captured even when the current period had no bonus.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "commission_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "other_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "overtime_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "stated_monthly_total": {
+                  "description": "Total monthly income as stated by the document, extracted verbatim. The validator cross-checks this against the sum of the per-component monthly fields above.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "loan": {
+              "properties": {
+                "amount": {
+                  "type": "number"
+                },
+                "interest_rate": {
+                  "description": "Decimal rate, e.g. 0.0625 for 6.25%.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "loan_program": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "loan_purpose": {
+                  "enum": [
+                    "purchase",
+                    "refinance_rate_term",
+                    "refinance_cash_out",
+                    "other",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "loan_purpose_detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "term_months": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "amount"
+              ],
+              "type": "object"
+            },
+            "property": {
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "appraised_value": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "gross_living_area_sqft": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "hoa_dues_monthly": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "occupancy_type": {
+                  "enum": [
+                    "primary_residence",
+                    "second_home",
+                    "investment",
+                    "other",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occupancy_type_detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "property_type": {
+                  "enum": [
+                    "single_family",
+                    "condo",
+                    "townhouse",
+                    "multi_family_2_4_unit",
+                    "manufactured",
+                    "planned_unit_development",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "property_type_detail": {
+                  "description": "Free-text description when property_type is 'other'. Null when property_type is a known value.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "year_built": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "address",
+                "property_type"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "borrower",
+            "income"
+          ],
+          "type": "object"
+        },
+        "name": "extract_income_verification"
+      },
+      {
+        "description": "Call this when the document is too unclear, damaged, or off-topic to extract confidently. Provide a one-sentence reason.",
+        "input_schema": {
+          "properties": {
+            "reason": {
+              "description": "One sentence describing why extraction is not possible.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "type": "object"
+        },
+        "name": "flag_for_review"
+      }
+    ]
+  },
+  "response": {
+    "container": null,
+    "content": [
+      {
+        "caller": {
+          "type": "direct"
+        },
+        "id": "toolu_019SaLvW7jNgfKKLd2P4mvhq",
+        "input": {
+          "borrower": {
+            "full_name": "Daniel R. Whitfield"
+          },
+          "income": {
+            "base_monthly": null,
+            "bonus_monthly": null,
+            "bonus_ytd": null,
+            "commission_monthly": null,
+            "other_monthly": null,
+            "overtime_monthly": null,
+            "stated_monthly_total": null
+          }
+        },
+        "name": "extract_income_verification",
+        "toolset_name": null,
+        "type": "tool_use"
+      }
+    ],
+    "diagnostics": null,
+    "id": "msg_011Chwgqnx8KdHvCCzcNdu7g",
+    "model": "claude-haiku-4-5-20251001",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "not_available",
+      "input_tokens": 4224,
+      "output_tokens": 120,
+      "output_tokens_details": null,
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}
