@@ -40,43 +40,68 @@ def extract_with_retry(
     Returns PolicyExtraction on success, RetryFutileEscalation when the source
     document is missing required information (no retry attempted).
     """
-    # TODO: Implement the retry-with-error-feedback loop.
-    #
-    # State you'll carry across attempts:
-    #   prior_attempts: list[dict[str, Any]] = []    # feeds build_extraction_messages
-    #   history: list[ValidationError] = []           # records every rejected attempt
-    #
-    # For attempt_index in range(max_retries + 1):
-    #   1. messages, system = build_extraction_messages(document_text, prior_attempts).
-    #   2. response = client.create(
-    #          model=model, max_tokens=max_tokens, system=system, messages=messages,
-    #          tools=[EXTRACT_POLICY_TOOL],
-    #          tool_choice={"type": "tool", "name": "extract_policy"},
-    #      )
-    #      ⚠ tool_choice REQUIRES both "type" AND "name" keys. Passing only
-    #      {"name": "..."} silently lets the model decide not to call the tool;
-    #      parse_tool_use will then raise because there is no tool_use block.
-    #   3. extraction = parse_tool_use(response).
-    #   4. error = validate_extraction(extraction).
-    #      - error is None → success. Return build_extraction(
-    #            policy_id=policy_id, extraction=extraction,
-    #            attempt_index=attempt_index, history=history,
-    #        ).
-    #      - error.category == "missing_source" → return RetryFutileEscalation
-    #        immediately. The source doc is missing data; no retry can fix that.
-    #      - error.category in {"format", "consistency"} → append the error to
-    #        history, append a dict shaped like
-    #            {"extraction": extraction,
-    #             "error_field": error.field,
-    #             "error_category": error.category,
-    #             "error_pattern": error.detected_pattern,
-    #             "error_message": error.message}
-    #        to prior_attempts, and continue the loop.
-    #
-    # If the loop falls through (all max_retries exhausted on format/consistency),
-    # return a RetryFutileEscalation referencing the last error with
-    # detected_pattern=f"retries_exhausted__{last_error.detected_pattern}".
-    raise NotImplementedError("LO-A — implement extract_with_retry.")
+    if max_retries < 0:
+        raise ValueError(f"max_retries must be >= 0, got {max_retries}")
+
+    prior_attempts: list[dict[str, Any]] = []
+    history: list[ValidationError] = []
+
+    for attempt_index in range(max_retries + 1):
+        messages, system = build_extraction_messages(document_text, prior_attempts)
+        response = client.create(
+            model=model,
+            max_tokens=max_tokens,
+            system=system,
+            messages=messages,
+            tools=[EXTRACT_POLICY_TOOL],
+            tool_choice={"type": "tool", "name": EXTRACT_POLICY_TOOL["name"]},
+        )
+        extraction = parse_tool_use(response)
+        error = validate_extraction(extraction)
+
+        if error is None:
+            return build_extraction(
+                policy_id=policy_id,
+                extraction=extraction,
+                attempt_index=attempt_index,
+                history=history,
+            )
+
+        logger.info(
+            "policy %s attempt %d rejected: %s (%s)",
+            policy_id, attempt_index, error.detected_pattern, error.category,
+        )
+
+        if error.category == "missing_source":
+            return RetryFutileEscalation(
+                policy_id=policy_id,
+                field=error.field,
+                category="missing_source",
+                detected_pattern=error.detected_pattern,
+                reason=error.message,
+            )
+
+        history.append(error)
+        prior_attempts.append(
+            {
+                "extraction": extraction,
+                "error_field": error.field,
+                "error_category": error.category,
+                "error_pattern": error.detected_pattern,
+                "error_message": error.message,
+            }
+        )
+
+    # RetryFutileEscalation only admits category="missing_source"; the pattern prefix is
+    # what distinguishes exhausted retries from genuinely absent data.
+    last_error = history[-1]
+    return RetryFutileEscalation(
+        policy_id=policy_id,
+        field=last_error.field,
+        category="missing_source",
+        detected_pattern=f"retries_exhausted__{last_error.detected_pattern}",
+        reason=f"Still failing after {max_retries} retries: {last_error.message}",
+    )
 
 
 def build_extraction(
