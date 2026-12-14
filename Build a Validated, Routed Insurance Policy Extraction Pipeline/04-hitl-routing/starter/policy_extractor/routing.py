@@ -11,7 +11,7 @@ import math
 import random
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -46,34 +46,39 @@ def route_extraction(
 
     spot_check is assigned later by apply_stratified_spot_check over a batch.
     """
-    # TODO: Compute the routing decision deterministically on three inputs.
-    #
-    # 1. fields_below = sorted list of field names whose extractor confidence is
-    #    below `threshold`. (Read from extraction.confidence.)
-    # 2. disagreements = sorted list of field names where review.agreements[f].agreement
-    #    == "disagree".
-    # 3. integration_failures = sorted list of check_names from integration_findings
-    #    where status == "fail".
-    #
-    # Decision rule: if ANY of those three lists is non-empty → "human_review".
-    # Otherwise → "auto_approve".
-    #
-    # ⚠ The routing decision must be deterministic on the *conjunction* of all three
-    # signals (confidence ∧ reviewer ∧ integration). The natural-looking shortcut
-    # — "auto_approve when all extractor confidences are high" — silently ignores
-    # reviewer disagreement and integration failures. A hallucinated all-0.99
-    # extraction with a reviewer disagreement would then sail through. The
-    # The regression test here (extractor self-rates 0.99, reviewer disagrees on one field,
-    # expect human_review) is what catches the shortcut.
-    #
-    # Build a human-readable `reason` string that lists which of the three triggered:
-    #   "fields_below_threshold=...; reviewer_disagreement=...; integration_failure=..."
-    # Auto-approve reason can be:
-    #   "all confidence at/above threshold, reviewer agrees, integration clean".
-    #
-    # Return a RoutingDecision with all five lists/maps populated, including a
-    # dict copy of extraction.confidence as confidence_summary.
-    raise NotImplementedError("LO-D — implement route_extraction.")
+    fields_below = sorted(f for f, conf in extraction.confidence.items() if conf < threshold)
+    disagreements = sorted(
+        f for f, review_item in review.agreements.items() if review_item.agreement == "disagree"
+    )
+    integration_failures = sorted(
+        finding.check_name for finding in integration_findings if finding.status == "fail"
+    )
+
+    # Any one signal is enough: high self-rated confidence never overrides the
+    # reviewer or the integration checks.
+    triggers: list[str] = []
+    if fields_below:
+        triggers.append(f"fields_below_threshold={','.join(fields_below)}")
+    if disagreements:
+        triggers.append(f"reviewer_disagreement={','.join(disagreements)}")
+    if integration_failures:
+        triggers.append(f"integration_failure={','.join(integration_failures)}")
+
+    decision: Decision = "human_review" if triggers else "auto_approve"
+    reason = (
+        "; ".join(triggers)
+        or "all confidence at/above threshold, reviewer agrees, integration clean"
+    )
+    return RoutingDecision(
+        policy_id=extraction.policy_id,
+        policy_type=extraction.policy_type,
+        decision=decision,
+        reason=reason,
+        fields_below_threshold=fields_below,
+        reviewer_disagreements=disagreements,
+        integration_failures=integration_failures,
+        confidence_summary=dict(extraction.confidence),
+    )
 
 
 def apply_stratified_spot_check(
@@ -89,27 +94,23 @@ def apply_stratified_spot_check(
     zero spot-checks — this is the drift-detection net.
     """
     rng = random.Random(seed)
-    # TODO: Implement stratified spot-check promotion.
-    #
-    # 1. Bucket decisions by policy_type, keeping the INDEX of each auto_approve
-    #    decision. (We need the index so we can rebuild the output list in order.)
-    #    Skip non-auto_approve decisions — they are not eligible for spot_check.
-    # 2. For each stratum with at least one eligible index:
-    #       n = len(indices)
-    #       k = max(1, math.ceil(sample_pct * n))
-    #       k = min(k, n)
-    #       promoted_indices |= set(rng.sample(indices, k))
-    #
-    #    ⚠ Use `max(1, math.ceil(...))` — NOT `round()` or `int()`. With `int()`,
-    #    a small stratum like "2 umbrella policies × 20%" becomes int(0.4) = 0
-    #    and the stratum disappears from the drift-detection sample. Umbrella drift
-    #    then goes undetected, defeating the purpose of stratification.
-    #
-    # 3. Rebuild the output list in original order: each promoted index becomes a
-    #    new RoutingDecision with decision="spot_check" and reason="stratified
-    #    drift-detection sample" (preserve the other fields). Non-promoted entries
-    #    pass through unchanged.
-    raise NotImplementedError("LO-D — implement apply_stratified_spot_check.")
+    strata: defaultdict[str, list[int]] = defaultdict(list)
+    for i, decision in enumerate(decisions):
+        if decision.decision == "auto_approve":
+            strata[decision.policy_type].append(i)
+
+    promoted: set[int] = set()
+    for indices in strata.values():
+        # ceil with a floor of 1 keeps small strata (e.g. umbrella) in the sample.
+        k = min(max(1, math.ceil(sample_pct * len(indices))), len(indices))
+        promoted.update(rng.sample(indices, k))
+
+    return [
+        replace(d, decision="spot_check", reason="stratified drift-detection sample")
+        if i in promoted
+        else d
+        for i, d in enumerate(decisions)
+    ]
 
 
 def write_routing_decisions(
@@ -158,22 +159,26 @@ def calibration_report(labels: Sequence[CalibrationLabel]) -> CalibrationReport:
     """
     if not labels:
         return CalibrationReport()
-    # TODO: Build the sliced reliability report.
-    #
-    # 1. Bucket the labels by (policy_type, field) into a dict-of-list.
-    # 2. For each bucket compute:
-    #       n = len(bucket)
-    #       mean_predicted_confidence = sum(b.predicted_confidence) / n
-    #       observed_accuracy = sum(1 for b in bucket if b.correct) / n
-    #       brier_score = sum((b.predicted_confidence - (1.0 if b.correct else 0.0)) ** 2) / n
-    #    Store as a CalibrationCell keyed on (policy_type, field).
-    # 3. overall_brier = sum((b.predicted_confidence - (1.0 if b.correct else 0.0)) ** 2
-    #                        for b in labels) / len(labels).
-    # 4. Return CalibrationReport(cells=..., overall_brier=...).
-    #
-    # Why Brier (squared error vs the 0/1 outcome) and not log-loss or a CI:
-    # Brier reads directly — a Brier of 0.04 is 0.04 mean squared error in
-    # confidence space, comparable across cells. Log-loss and confidence
-    # intervals require log/CI tooling to interpret and won't surface "this cell
-    # is much worse than the overall number" at a glance.
-    raise NotImplementedError("LO-D — implement calibration_report.")
+    buckets: defaultdict[tuple[str, str], list[CalibrationLabel]] = defaultdict(list)
+    for label in labels:
+        buckets[(label.policy_type, label.field)].append(label)
+
+    cells = {
+        (policy_type, field_name): CalibrationCell(
+            policy_type=policy_type,
+            field=field_name,
+            samples=len(bucket),
+            mean_predicted_confidence=sum(b.predicted_confidence for b in bucket) / len(bucket),
+            observed_accuracy=sum(1 for b in bucket if b.correct) / len(bucket),
+            brier_score=_brier(bucket),
+        )
+        for (policy_type, field_name), bucket in buckets.items()
+    }
+    return CalibrationReport(cells=cells, overall_brier=_brier(labels))
+
+
+def _brier(labels: Sequence[CalibrationLabel]) -> float:
+    """Mean squared error between predicted confidence and the 0/1 outcome."""
+    return sum(
+        (b.predicted_confidence - (1.0 if b.correct else 0.0)) ** 2 for b in labels
+    ) / len(labels)
