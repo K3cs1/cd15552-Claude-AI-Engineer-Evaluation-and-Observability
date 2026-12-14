@@ -46,13 +46,48 @@ def investigate(
     logistics_fail_after: int = 5,
     memory: SharedMemory | None = None,
 ) -> InvestigationResult:
-    # TODO: Run every reader (audit, logistics, quality, and read_news for each
-    #   article in data_dir/news). Pass fail_after to read_logistics only when
-    #   simulate_logistics_timeout is set.
-    # TODO: Keep only claims from successful reads (r.ok). For each FAILED read,
-    #   record an "unavailable" note and map the source's EXCLUSIVE_METRICS to a
-    #   gap reason — but only for metrics no surviving source reported.
-    # TODO: Add ONLY the successful claims to shared memory (never partial results),
-    #   then call build_briefing with the unavailable annotations. Return an
-    #   InvestigationResult carrying the briefing and all reader_results.
-    raise NotImplementedError
+    data_dir = Path(data_dir)
+    news_dir = data_dir / "news"
+    # A missing news directory is passed through so it surfaces as an access
+    # failure instead of looking like "no news".
+    articles = sorted(news_dir.glob("*.txt")) if news_dir.is_dir() else [news_dir]
+    results = [
+        read_audit(data_dir / "audit.json"),
+        read_logistics(
+            data_dir / "logistics.csv",
+            fail_after=logistics_fail_after if simulate_logistics_timeout else None,
+        ),
+        read_quality(data_dir / "quality.sqlite"),
+        *(read_news(article, extractor) for article in articles),
+    ]
+
+    # A failed read's partial results stay in its FailureContext: they are neither
+    # synthesized nor vectorized.
+    claims = [c for r in results if r.ok for c in r.claims]
+    reported = {c.metric_id for c in claims}
+
+    unavailable: dict[str, str] = {}
+    unavailable_sources: list[str] = []
+    for r in results:
+        if r.ok:
+            continue
+        failure = r.error.failure_type if r.error else "unknown failure"
+        note = f"{r.source} ({failure})"
+        if note not in unavailable_sources:
+            unavailable_sources.append(note)
+        for metric_id in EXCLUSIVE_METRICS.get(r.source, ()):
+            if metric_id not in reported:
+                unavailable[metric_id] = f"{r.source} unavailable ({failure})"
+
+    if memory is None:
+        memory = SharedMemory()
+    memory.add_claims(claims)
+
+    briefing = build_briefing(
+        supplier,
+        claims,
+        memory,
+        unavailable=unavailable,
+        unavailable_sources=unavailable_sources,
+    )
+    return InvestigationResult(briefing=briefing, reader_results=results)

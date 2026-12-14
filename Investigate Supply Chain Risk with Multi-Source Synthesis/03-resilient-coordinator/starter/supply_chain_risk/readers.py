@@ -125,11 +125,21 @@ def read_logistics(path: str | Path, *, fail_after: int | None = None) -> Reader
     if not rows:
         return ReaderResult(source=LOGISTICS, ok=True, claims=[])
 
-    # TODO (Exercise 3): Simulate a timeout. When `fail_after` is set and there are
-    #   more rows than that, compute partial claims from rows[:fail_after] and
-    #   return ReaderResult(ok=False, error=FailureContext(failure_type="timeout",
-    #   partial_results=partial, ...)). Do not raise. Until you add this, the
-    #   source always reads fully.
+    if fail_after is not None and len(rows) > fail_after:
+        read = rows[:fail_after]
+        return ReaderResult(
+            source=LOGISTICS,
+            ok=False,
+            error=FailureContext(
+                failure_type="timeout",
+                attempted=f"read {path.name}: {len(read)} of {len(rows)} rows before timeout",
+                partial_results=_logistics_claims(read) if read else [],
+                alternatives=[
+                    "retry the read with a longer timeout",
+                    "pull the shipment extract from the 3PL portal",
+                ],
+            ),
+        )
     return ReaderResult(source=LOGISTICS, ok=True, claims=_logistics_claims(rows))
 
 
