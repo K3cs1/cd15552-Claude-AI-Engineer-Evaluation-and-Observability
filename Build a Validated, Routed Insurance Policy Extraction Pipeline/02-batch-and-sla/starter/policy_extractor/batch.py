@@ -155,23 +155,18 @@ def submission_frequency(*, sla_hours: float, batch_eta_hours: float) -> int:
     """
     if sla_hours <= 0 or batch_eta_hours <= 0:
         raise ValueError("sla_hours and batch_eta_hours must be positive.")
-    # TODO: Implement the SLA-to-frequency math.
-    #
-    # 1. If sla_hours < batch_eta_hours → raise SLATooTightError. The batch's own
-    #    completion time blows the SLA before the result is even available; the
-    #    caller should fall back to the real-time Messages API.
-    # 2. Compute head_room = sla_hours - batch_eta_hours. This is the longest a
-    #    request can wait before it must be submitted and still finish in time.
-    #    Worst case, a request arrives just after a batch goes out, waits for the
-    #    next submission, then waits batch_eta_hours for that batch to finish. To
-    #    keep that total under the SLA, the gap between submissions must be at
-    #    most head_room, so submit ceil(24 / head_room) times a day. Dividing by
-    #    sla_hours instead ignores the batch turnaround and submits too rarely.
-    # 3. If head_room == 0 (sla_hours == batch_eta_hours), you cannot divide by
-    #    zero. Fall back to one submission per batch cycle:
-    #    max(1, math.ceil(24.0 / batch_eta_hours)).
-    # 4. Otherwise return max(1, math.ceil(24.0 / head_room)).
-    raise NotImplementedError("LO-B — implement submission_frequency.")
+    if sla_hours < batch_eta_hours:
+        raise SLATooTightError(
+            f"SLA of {sla_hours}h is tighter than the batch completion time of "
+            f"{batch_eta_hours}h. Use the real-time Messages API instead."
+        )
+    # Worst case, a request arrives just after a submission: it waits one full gap,
+    # then batch_eta_hours. So the gap between submissions may be at most head_room.
+    head_room = sla_hours - batch_eta_hours
+    if head_room == 0:
+        # No slack to divide by: fall back to one submission per batch cycle.
+        return max(1, math.ceil(24.0 / batch_eta_hours))
+    return max(1, math.ceil(24.0 / head_room))
 
 
 def _build_request(
@@ -215,52 +210,112 @@ def process_with_resubmission(
     batch and missing_source escalates immediately.
     """
     del extractor_client  # reserved for future per-item real-time fallback
-    # TODO: Implement the two-round batch flow.
-    #
-    # Round 1:
-    #   1. Build one request per (policy_id, document) via _build_request and submit
-    #      via batch_client.submit. Collect via batch_client.collect.
-    #   2. For each BatchItemResult (keyed by item.custom_id):
-    #      - status == "succeeded" AND tool_input is not None:
-    #            err = validate_extraction(tool_input)
-    #            - err is None: final[pid] = build_extraction(
-    #                  policy_id=pid, extraction=tool_input,
-    #                  attempt_index=0, history=[],
-    #              )
-    #            - err.category == "missing_source": final[pid] = RetryFutileEscalation(...).
-    #            - else (format / consistency): record the error in history and queue
-    #              this policy for Round 2 with prior_attempts carrying:
-    #                  {"extraction": tool_input,
-    #                   "error_field": err.field,
-    #                   "error_category": err.category,
-    #                   "error_pattern": err.detected_pattern,
-    #                   "error_message": err.message}
-    #            ⚠ A batch ITEM with status="succeeded" can still fail VALIDATION.
-    #               The succeeded status means only that the API call returned a
-    #               tool_use block — the model's output can still be malformed.
-    #               Always run validate_extraction before treating the result as final.
-    #      - status in {"errored", "expired", "canceled"}: queue for Round 2 with
-    #        prior_attempts=[] (no extraction was usable; resubmit without feedback).
-    #
-    #   If nothing was queued, return final.
-    #
-    # Round 2 (single resubmission round):
-    #   1. Build one request per queued policy via
-    #          _build_request(pid, docs_by_id[pid], model=model,
-    #                        prior_attempts=prior or None)
-    #      so the model sees the Round-1 offending value verbatim.
-    #   2. Submit and collect a second batch.
-    #   3. For each result:
-    #      - "succeeded" + valid: final[pid] = build_extraction(..., attempt_index=1).
-    #      - "succeeded" + missing_source: final[pid] = RetryFutileEscalation(...).
-    #      - "succeeded" + format/consistency: escalate with detected_pattern
-    #        prefixed by "retries_exhausted__".
-    #      - non-succeeded: escalate with detected_pattern f"batch_item_{status}".
-    #
-    # ⚠ Why two rounds instead of multi-turn retry inside one batch: the Message
-    # Batches API does not support multi-turn tool conversations within a single
-    # batch request. The retry MUST be a follow-up batch.
-    raise NotImplementedError("LO-B — implement process_with_resubmission.")
+    if not policies:
+        return {}
+
+    docs_by_id = dict(policies)
+    final: dict[str, ExtractionOutcome] = {}
+    # Per queued policy: the prior_attempts feedback for Round 2 (empty when Round 1
+    # returned nothing usable) and the validation errors seen so far.
+    queued: dict[str, list[dict[str, Any]]] = {}
+    history: dict[str, list[ValidationError]] = {}
+
+    # ----- Round 1 -----
+    round_1 = _run_batch(
+        batch_client, [_build_request(pid, doc, model=model) for pid, doc in policies]
+    )
+    for pid in docs_by_id:
+        item = round_1.get(pid)
+        if item is None or item.status != "succeeded" or item.tool_input is None:
+            queued[pid] = []
+            continue
+
+        # "succeeded" only means the API call returned; the output still needs validating.
+        err = validate_extraction(item.tool_input)
+        if err is None:
+            final[pid] = build_extraction(
+                policy_id=pid, extraction=item.tool_input, attempt_index=0, history=[]
+            )
+        elif err.category == "missing_source":
+            final[pid] = _escalate(pid, err.field, err.detected_pattern, err.message)
+        else:
+            history[pid] = [err]
+            queued[pid] = [
+                {
+                    "extraction": item.tool_input,
+                    "error_field": err.field,
+                    "error_category": err.category,
+                    "error_pattern": err.detected_pattern,
+                    "error_message": err.message,
+                }
+            ]
+
+    if not queued:
+        return final
+
+    # ----- Round 2: the single resubmission; any failure here is terminal -----
+    round_2 = _run_batch(
+        batch_client,
+        [
+            _build_request(pid, docs_by_id[pid], model=model, prior_attempts=prior or None)
+            for pid, prior in queued.items()
+        ],
+    )
+    for pid in queued:
+        item = round_2.get(pid)
+        if item is None or item.status != "succeeded" or item.tool_input is None:
+            if item is None:
+                failure, detail = "missing", "no result returned"
+            elif item.status == "succeeded":
+                failure, detail = "no_tool_input", "response had no tool_use block"
+            else:
+                failure, detail = item.status, item.error or item.status
+            final[pid] = _escalate(
+                pid,
+                "batch_item",
+                f"batch_item_{failure}",
+                f"Batch item still failing after one resubmission: {detail}.",
+            )
+            continue
+
+        err = validate_extraction(item.tool_input)
+        if err is None:
+            final[pid] = build_extraction(
+                policy_id=pid,
+                extraction=item.tool_input,
+                attempt_index=1,
+                history=history.get(pid, []),
+            )
+        elif err.category == "missing_source":
+            final[pid] = _escalate(pid, err.field, err.detected_pattern, err.message)
+        else:
+            final[pid] = _escalate(
+                pid,
+                err.field,
+                f"retries_exhausted__{err.detected_pattern}",
+                f"Validator rejected the extraction after resubmission: {err.message}",
+            )
+    return final
+
+
+def _run_batch(
+    batch_client: BatchClient, requests: list[dict[str, Any]]
+) -> dict[str, BatchItemResult]:
+    """Submit one batch and return its results keyed by custom_id (order is not guaranteed)."""
+    batch_id = batch_client.submit(requests)
+    return {item.custom_id: item for item in batch_client.collect(batch_id)}
+
+
+def _escalate(
+    policy_id: str, field_name: str, detected_pattern: str, reason: str
+) -> RetryFutileEscalation:
+    return RetryFutileEscalation(
+        policy_id=policy_id,
+        field=field_name,
+        category="missing_source",
+        detected_pattern=detected_pattern,
+        reason=reason,
+    )
 
 
 # ---------- Dry-run sample ----------
