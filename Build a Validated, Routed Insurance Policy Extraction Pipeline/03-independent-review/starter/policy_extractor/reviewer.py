@@ -20,7 +20,7 @@ from policy_extractor.client import MessageClient
 from policy_extractor.records import Endorsement, PolicyExtraction
 
 DEFAULT_EXTRACTOR_MODEL = "claude-haiku-4-5-20251001"
-DEFAULT_REVIEWER_MODEL = "claude-sonnet-4-5-20250929"
+DEFAULT_REVIEWER_MODEL = "claude-sonnet-5"
 
 REVIEW_FIELDS = [
     "policy_type",
@@ -118,7 +118,7 @@ def independent_review(
     source_document: str,
     extracted_record: dict[str, Any],
     model: str = DEFAULT_REVIEWER_MODEL,
-    max_tokens: int = 2048,
+    max_tokens: int = 8192,
 ) -> ReviewResult:
     """Run the reviewer and parse its per-field judgement."""
     messages, system = build_review_messages(
