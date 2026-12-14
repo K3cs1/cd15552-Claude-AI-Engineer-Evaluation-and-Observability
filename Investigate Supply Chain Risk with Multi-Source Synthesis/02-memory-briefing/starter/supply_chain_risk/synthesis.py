@@ -13,6 +13,7 @@ preservation and conflict annotation are *guaranteed*, not merely prompted:
 """
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from .memory import SharedMemory, _claim_id
@@ -59,13 +60,41 @@ def group_by_metric(claims: list[Claim], memory: SharedMemory | None = None) -> 
     too: two claims unify if shared-memory retrieval ranks them as neighbours and
     their metric ids share at least two tokens (e.g. defect_rate / defect_rate_ppm).
     """
-    # TODO: Cluster claims that share a metric_id. A union-find over claim indices
-    #   works well: first union all claims with the same metric_id, then — when
-    #   `memory` is provided — for each claim pull memory.related_to(claim) and
-    #   union it with any neighbour whose metric_id shares >= 2 tokens (see
-    #   _tokens) with it. Emit one MetricGroup per cluster, choosing the most
-    #   common metric_id in the cluster as the canonical id. Sort groups by id.
-    raise NotImplementedError
+    parent = list(range(len(claims)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        parent[find(j)] = find(i)
+
+    first_with_metric: dict[str, int] = {}
+    for i, c in enumerate(claims):
+        union(first_with_metric.setdefault(c.metric_id, i), i)
+
+    if memory is not None:
+        index_by_id = {_claim_id(c): i for i, c in enumerate(claims)}
+        for i, c in enumerate(claims):
+            for neighbour in memory.related_to(c):
+                # The store may hold claims outside this call; ignore those.
+                j = index_by_id.get(_claim_id(neighbour))
+                if j is not None and len(_tokens(c.metric_id) & _tokens(neighbour.metric_id)) >= 2:
+                    union(i, j)
+
+    clusters: defaultdict[int, list[Claim]] = defaultdict(list)
+    for i, c in enumerate(claims):
+        clusters[find(i)].append(c)
+    groups = [MetricGroup(_canonical_metric_id(cs), cs) for cs in clusters.values()]
+    return sorted(groups, key=lambda g: g.metric_id)
+
+
+def _canonical_metric_id(claims: list[Claim]) -> str:
+    """Most common metric_id; ties prefer a tracked metric, then alphabetical order."""
+    counts = Counter(c.metric_id for c in claims)
+    return min(counts, key=lambda m: (-counts[m], m not in TRACKED_METRICS, m))
 
 
 @dataclass
@@ -95,17 +124,20 @@ def _source_values(claims: list[Claim]) -> dict[str, float]:
 
 
 def _disagree(values: list[float]) -> bool:
-    # TODO: Return True when the values disagree beyond REL_TOL. Use a relative
-    #   difference: (max - min) / max(abs(min), abs(max), tiny) > REL_TOL.
-    raise NotImplementedError
+    if len(values) < 2:
+        return False
+    low, high = min(values), max(values)
+    return (high - low) / max(abs(low), abs(high), 1e-9) > REL_TOL
 
 
 def _classify(group: MetricGroup) -> tuple[str, str]:
     """Return (classification, coverage_badge) for a present metric group."""
-    # TODO: 2+ sources whose values disagree -> (CONTESTED, "N sources, conflicting").
-    #   2+ sources that agree -> (WELL_ESTABLISHED, "corroborated across N sources").
-    #   A single source -> (WELL_ESTABLISHED, "single source only").
-    raise NotImplementedError
+    n_sources = len({c.source for c in group.claims})
+    if n_sources < 2:
+        return WELL_ESTABLISHED, "single source only"
+    if _disagree(list(_source_values(group.claims).values())):
+        return CONTESTED, f"{n_sources} sources, conflicting"
+    return WELL_ESTABLISHED, f"corroborated across {n_sources} sources"
 
 
 def _escalation(metric_id: str, classification: str, claims: list[Claim]) -> tuple[bool, str]:
@@ -117,10 +149,13 @@ def _escalation(metric_id: str, classification: str, claims: list[Claim]) -> tup
       production_capacity_utilization Incomplete     -> escalate (high-impact gap)
       supplier_financial_distress needs_identifier   -> escalate for clarification
     """
-    # TODO: Escalate when any claim has needs_identifier, OR the metric is
-    #   high-impact (HIGH_IMPACT) and Contested, OR high-impact and Incomplete.
-    #   Otherwise do not escalate. Never read the confidence field.
-    raise NotImplementedError
+    if any(c.needs_identifier for c in claims):
+        return True, "ambiguous supplier match, needs clarification"
+    if metric_id in HIGH_IMPACT and classification == CONTESTED:
+        return True, "high-impact metric with conflicting sources"
+    if metric_id in HIGH_IMPACT and classification == INCOMPLETE:
+        return True, "high-impact metric with no usable source"
+    return False, ""
 
 
 @dataclass
@@ -155,14 +190,41 @@ class Briefing:
 
 
 def _render_finding(f: Finding) -> list[str]:
-    # TODO: Render one finding as Markdown lines. Lead with a heading carrying the
-    #   metric_id, its coverage badge, and an escalation flag when f.escalate.
-    #   Render content appropriately: numeric metric comparisons as a structured
-    #   list ("Reported values by source:"), logistics data as a Markdown table,
-    #   and news findings as prose ("> ..."). For an INCOMPLETE finding, just show
-    #   the coverage line. Keep EVERY conflicting value with its source and date —
-    #   never average or drop one.
-    raise NotImplementedError
+    flag = f" [ESCALATE: {f.escalation_reason}]" if f.escalate else ""
+    lines = [f"### {f.metric_id} ({f.coverage}){flag}", ""]
+    if f.classification == INCOMPLETE:
+        return [*lines, f"- Coverage: {f.coverage}", ""]
+
+    numeric = [c for c in f.claims if c.value is not None]
+    qualitative = [c for c in f.claims if c.value is None]
+
+    if numeric and all(c.source == LOGISTICS for c in numeric):
+        lines += ["| Metric | Value | As of | Source |", "|---|---|---|---|"]
+        lines += [
+            f"| {c.metric_id} | {_format_value(c)} | {c.source_date.isoformat()} | {c.source} |"
+            for c in numeric
+        ]
+        lines.append("")
+    elif numeric:
+        # Every reported value is listed with its provenance; none is averaged or dropped.
+        lines.append("- Reported values by source:")
+        lines += [
+            f"  - {c.source}: {_format_value(c)} (as of {c.source_date.isoformat()})"
+            for c in numeric
+        ]
+        lines.append("")
+
+    for c in qualitative:
+        prose = " ".join(c.claim.split())
+        lines.append(f"> {prose} ({c.source}, {c.source_date.isoformat()})")
+        if c.needs_identifier:
+            lines += [">", f"> Could refer to: {', '.join(c.candidates) or 'unknown'}"]
+        lines.append("")
+    return lines
+
+
+def _format_value(c: Claim) -> str:
+    return f"{c.value} {c.unit}" if c.unit else f"{c.value}"
 
 
 def build_briefing(
@@ -179,8 +241,30 @@ def build_briefing(
     `unavailable` maps a metric_id to a failure reason (from a source that could
     not be read) so its metric is reported under Incomplete with that context.
     """
-    # TODO: Group the claims, classify each group into a Finding (with coverage and
-    #   escalation), then add Incomplete findings for tracked metrics with no usable
-    #   source and for any metric in `unavailable` not otherwise present. Sort
-    #   findings by (section order, metric_id) and return a Briefing.
-    raise NotImplementedError
+    findings: list[Finding] = []
+    for group in group_by_metric(claims, memory):
+        classification, coverage = _classify(group)
+        escalate, reason = _escalation(group.metric_id, classification, group.claims)
+        findings.append(
+            Finding(group.metric_id, classification, group.claims, coverage, escalate, reason)
+        )
+
+    # Check the claims' own ids, not the group ids: a metric merged into a
+    # near-duplicate's group is still covered.
+    covered = {c.metric_id for c in claims}
+    gap_reasons = dict.fromkeys(tracked_metrics, "no source reports this metric")
+    gap_reasons.update(unavailable or {})
+    for metric_id, gap_reason in gap_reasons.items():
+        if metric_id in covered:
+            continue
+        escalate, reason = _escalation(metric_id, INCOMPLETE, [])
+        findings.append(
+            Finding(metric_id, INCOMPLETE, [], f"missing source: {gap_reason}", escalate, reason)
+        )
+
+    findings.sort(key=lambda f: (SECTIONS.index(f.classification), f.metric_id))
+    return Briefing(
+        supplier=supplier,
+        findings=findings,
+        unavailable_sources=list(unavailable_sources or []),
+    )

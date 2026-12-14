@@ -42,37 +42,54 @@ class SharedMemory:
         embed: Any = embedding_functions.SentenceTransformerEmbeddingFunction(
             model_name=embedding_model
         )
-        # TODO: Create the collection. The in-process EphemeralClient caches one
-        #   system per process, so a FIXED collection name collides across
-        #   SharedMemory instances ("Collection already exists"). Give each
-        #   instance a UNIQUE collection name, e.g. f"{COLLECTION}_{uuid.uuid4().hex}".
-        self._collection: Any = None  # replace with self._client.create_collection(...)
+        # EphemeralClient shares one in-process system, so a fixed name would collide
+        # across SharedMemory instances.
+        self._collection: Any = self._client.create_collection(
+            name=f"{COLLECTION}_{uuid.uuid4().hex}", embedding_function=embed
+        )
 
     def add_claims(self, claims: list[Claim]) -> None:
         """Upsert claims; embeds claim+evidence, stores provenance as metadata."""
         if not claims:
             return
-        # TODO: Build parallel lists of ids (_claim_id), documents (_document), and
-        #   metadata, then self._collection.upsert(ids=, documents=, metadatas=).
-        #   Chroma metadata values must be str/int/float/bool — None, lists, and
-        #   tuples are rejected. Store source_date as an ISO string, and store the
-        #   whole claim as JSON (c.model_dump_json()) so it can be rehydrated intact.
-        raise NotImplementedError
+        # Chroma rejects repeated ids within one upsert, so key by id first.
+        by_id = {_claim_id(c): c for c in claims}
+        self._collection.upsert(
+            ids=list(by_id),
+            documents=[_document(c) for c in by_id.values()],
+            # Metadata values must be scalars; claim_json carries the claim intact.
+            metadatas=[
+                {
+                    "source": c.source,
+                    "source_date": c.source_date.isoformat(),
+                    "metric_id": c.metric_id,
+                    "confidence": c.confidence,
+                    "claim_json": c.model_dump_json(),
+                }
+                for c in by_id.values()
+            ],
+        )
+
+    def _query(self, text: str, n_results: int) -> list[Claim]:
+        n_results = min(n_results, self.count())
+        if n_results < 1:
+            return []
+        result = self._collection.query(query_texts=[text], n_results=n_results)
+        return self._hydrate(result["metadatas"][0])
 
     def _hydrate(self, metadatas: Any) -> list[Claim]:
         return [Claim.model_validate_json(str(m["claim_json"])) for m in metadatas]
 
     def search(self, query: str, k: int = 5) -> list[Claim]:
         """Return the k claims most semantically similar to `query`."""
-        # TODO: Query the collection with query_texts=[query] and hydrate the
-        #   returned metadatas back into Claims.
-        raise NotImplementedError
+        return self._query(query, k)
 
     def related_to(self, claim: Claim, k: int = 5) -> list[Claim]:
         """Return claims similar to `claim`, excluding the claim itself."""
-        # TODO: Query with the claim's document text, then drop the claim itself
-        #   (match on _claim_id) before hydrating and returning up to k claims.
-        raise NotImplementedError
+        own_id = _claim_id(claim)
+        # Ask for one extra: the claim itself is normally the nearest hit.
+        hits = self._query(_document(claim), k + 1)
+        return [c for c in hits if _claim_id(c) != own_id][:k]
 
     def count(self) -> int:
         return int(self._collection.count())
