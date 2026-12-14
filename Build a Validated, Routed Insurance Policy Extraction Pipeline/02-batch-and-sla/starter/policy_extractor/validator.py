@@ -1,8 +1,8 @@
 """Validates extracted policy records and categorises failures.
 
-The validator only handles semantic and consistency errors. JSON-syntax errors
-are eliminated upstream by tool_choice-forced structured tool calls — the SDK
-enforces the schema before this validator runs.
+tool_choice forces a tool call, but it does not guarantee that the input matches
+the schema: the model can still return, say, an object field as a JSON string. So
+the validator checks field shapes before the semantic and consistency checks.
 """
 from __future__ import annotations
 
@@ -16,10 +16,15 @@ def validate_extraction(extraction: dict[str, Any]) -> ValidationError | None:
 
     Checks run in this order:
       1. Required fields absent (null) → missing_source
-      2. Numeric fields out of legal range (negative premium, etc.) → format
-      3. Cross-field consistency (premium vs sum of components) → consistency
+      2. Fields of the wrong JSON type (object sent as a string, etc.) → format
+      3. Numeric fields out of legal range (negative premium, etc.) → format
+      4. Cross-field consistency (premium vs sum of components) → consistency
     """
     err = _check_required_present(extraction)
+    if err is not None:
+        return err
+
+    err = _check_shapes(extraction)
     if err is not None:
         return err
 
@@ -49,6 +54,67 @@ def _check_required_present(extraction: dict[str, Any]) -> ValidationError | Non
                 message=(
                     f"Field {field_name!r} returned null — the source document does not "
                     "contain this information. Retry is futile; escalate to human review."
+                ),
+            )
+    return None
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_named_list(value: Any, number_key: str, *, nullable: bool) -> bool:
+    """True for a list of {"name": str, number_key: number} objects."""
+    return isinstance(value, list) and all(
+        isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and (_is_number(item.get(number_key)) or (nullable and item.get(number_key) is None))
+        for item in value
+    )
+
+
+def _check_shapes(extraction: dict[str, Any]) -> ValidationError | None:
+    confidence = extraction.get("confidence")
+    components = extraction.get("premium_components")
+    exclusions = extraction.get("exclusions")
+    checks = [
+        *(
+            (name, _is_number(extraction.get(name)), "a plain number")
+            for name in ("premium_amount", "deductible", "coverage_limit")
+        ),
+        (
+            "endorsements",
+            _is_named_list(extraction.get("endorsements"), "limit", nullable=True),
+            "an array of {name, limit} objects",
+        ),
+        (
+            "exclusions",
+            isinstance(exclusions, list) and all(isinstance(e, str) for e in exclusions),
+            "an array of strings",
+        ),
+        (
+            "premium_components",
+            components is None or _is_named_list(components, "amount", nullable=False),
+            "an array of {name, amount} objects, or null",
+        ),
+        (
+            "confidence",
+            isinstance(confidence, dict) and all(_is_number(v) for v in confidence.values()),
+            "an object mapping each field name to a number",
+        ),
+    ]
+    for field_name, ok, expected in checks:
+        if not ok:
+            value = extraction.get(field_name)
+            return ValidationError(
+                field=field_name,
+                observed_value=repr(value)[:200],
+                category="format",
+                detected_pattern=f"{field_name}_wrong_type",
+                message=(
+                    f"{field_name} must be {expected}, but the value returned was a "
+                    f"{type(value).__name__} that does not match. Return structured JSON "
+                    "for this field, not a string containing JSON."
                 ),
             )
     return None
