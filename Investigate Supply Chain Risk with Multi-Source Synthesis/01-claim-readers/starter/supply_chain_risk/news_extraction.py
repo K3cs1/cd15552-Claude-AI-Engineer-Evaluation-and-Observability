@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 MODEL = "claude-opus-4-8"
+MAX_TOKENS = 4096
 
 _CLAIM_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -53,13 +54,25 @@ _CLAIM_SCHEMA: dict[str, Any] = {
 
 
 def _system_prompt(supplier: str) -> str:
-    # TODO: Return a system prompt that names the target supplier, states the goal
-    #   (extract supply-chain risk findings as a structured claim-source mapping),
-    #   and states the output contract — not step-by-step parsing rules. It must
-    #   instruct the model to return an empty list for an unrelated article, and to
-    #   set needs_identifier=true with a candidate list (rather than guessing) when
-    #   the supplier is named ambiguously.
-    raise NotImplementedError
+    return f"""You extract supply-chain risk findings about one supplier, {supplier}, from a \
+news article, as a structured claim-source mapping.
+
+Goal: capture every finding in the article that bears on the supply-chain risk of {supplier}, \
+each traceable to what the article actually says.
+
+Output contract, per claim:
+- claim: one self-contained sentence stating the finding.
+- evidence: the supporting passage, quoted from the article.
+- source_date: ISO date (YYYY-MM-DD) the finding is reported for, taken from the article.
+- confidence: 0.0 to 1.0, how directly the article supports the claim.
+- metric_id: snake_case identifier of the risk described (e.g. port_disruption).
+- needs_identifier: true when the article does not make clear that the finding is about \
+{supplier} rather than a similarly named company; otherwise false.
+- candidates: when needs_identifier is true, every company the mention could refer to; \
+otherwise an empty list.
+
+Never guess which company an ambiguous mention refers to: flag it and list the candidates.
+If the article contains nothing about {supplier}, return an empty claims list."""
 
 
 class AnthropicNewsExtractor:
@@ -74,12 +87,16 @@ class AnthropicNewsExtractor:
         self._client: Any = client
 
     def extract(self, article_text: str) -> list[dict[str, object]]:
-        # TODO: Call self._client.messages.create with model=MODEL, the system
-        #   prompt from self._system_prompt_for(), and structured output via
-        #   output_config={"format": {"type": "json_schema", "schema": _CLAIM_SCHEMA}}
-        #   (no assistant prefill). Parse the JSON text block and return
-        #   payload["claims"] as a list of dicts.
-        raise NotImplementedError
+        response = self._client.messages.create(
+            model=MODEL,
+            max_tokens=MAX_TOKENS,
+            system=self._system_prompt_for(),
+            messages=[{"role": "user", "content": article_text}],
+            output_config={"format": {"type": "json_schema", "schema": _CLAIM_SCHEMA}},
+        )
+        text = next(block.text for block in response.content if block.type == "text")
+        payload = json.loads(text)
+        return [dict(claim) for claim in payload["claims"]]
 
     def _system_prompt_for(self) -> str:
         return _system_prompt(self.supplier)
