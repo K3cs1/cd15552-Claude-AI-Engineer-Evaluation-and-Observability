@@ -1,0 +1,47 @@
+$ .venv/bin/mortgage-extract /mnt/c/Users/pal.kecskemeti/IdeaProjects/cd15552-Claude-AI-Engineer-Evaluation-and-Observability/Project-Evaluation and Observability Project/02-mortgage-extraction/perturbation/income_total_corrected.txt --mode record
+{
+  "extraction": {
+    "borrower": {
+      "full_name": "Marcus T. Hollingsworth",
+      "coborrower_name": null,
+      "ssn_last4": null,
+      "date_of_birth": null,
+      "email": null,
+      "phone": null
+    },
+    "property": {
+      "address": "188 Cedar Ridge Lane, Apt 4B, Charlotte, NC 28269",
+      "property_type": "other",
+      "property_type_detail": "Apartment",
+      "occupancy_type": null,
+      "occupancy_type_detail": null,
+      "year_built": null,
+      "gross_living_area_sqft": null,
+      "hoa_dues_monthly": null,
+      "appraised_value": null
+    },
+    "loan": {
+      "amount": 0.0,
+      "term_months": null,
+      "interest_rate": null,
+      "loan_purpose": null,
+      "loan_purpose_detail": null,
+      "loan_program": null
+    },
+    "income": {
+      "base_monthly": 5416.67,
+      "bonus_monthly": 1250.0,
+      "bonus_ytd": null,
+      "commission_monthly": 2140.0,
+      "overtime_monthly": 385.5,
+      "other_monthly": 450.0,
+      "stated_monthly_total": 9642.17
+    }
+  },
+  "validation": {
+    "consistent": true,
+    "discrepancies": []
+  }
+}
+[exit code: 0]
+

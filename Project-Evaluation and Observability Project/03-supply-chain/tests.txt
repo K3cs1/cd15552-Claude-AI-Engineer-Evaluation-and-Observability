@@ -1,0 +1,5 @@
+$ .venv/bin/pytest tests/ -q
+..................................                                       [100%]
+34 passed in 14.54s
+[exit code: 0]
+

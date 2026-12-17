@@ -1,0 +1,8 @@
+$ .venv/bin/mypy policy_extractor/
+Success: no issues found in 11 source files
+[exit code: 0]
+
+$ .venv/bin/ruff check policy_extractor/ tests/
+All checks passed!
+[exit code: 0]
+

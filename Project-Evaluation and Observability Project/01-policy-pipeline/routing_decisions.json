@@ -1,0 +1,168 @@
+[
+  {
+    "confidence_summary": {
+      "coverage_limit": 1.0,
+      "deductible": 1.0,
+      "endorsements": 0.9,
+      "exclusions": 1.0,
+      "policy_type": 1.0,
+      "premium_amount": 1.0
+    },
+    "decision": "human_review",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-001",
+    "policy_type": "auto",
+    "reason": "reviewer_disagreement=['coverage_limit', 'endorsements']",
+    "reviewer_disagreements": [
+      "coverage_limit",
+      "endorsements"
+    ]
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 1.0,
+      "deductible": 0.95,
+      "endorsements": 1.0,
+      "exclusions": 1.0,
+      "policy_type": 1.0,
+      "premium_amount": 1.0
+    },
+    "decision": "human_review",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-002",
+    "policy_type": "auto",
+    "reason": "reviewer_disagreement=['coverage_limit']",
+    "reviewer_disagreements": [
+      "coverage_limit"
+    ]
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 0.95,
+      "deductible": 1.0,
+      "endorsements": 0.95,
+      "exclusions": 0.9,
+      "policy_type": 1.0,
+      "premium_amount": 1.0
+    },
+    "decision": "human_review",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-003",
+    "policy_type": "auto",
+    "reason": "reviewer_disagreement=['coverage_limit']",
+    "reviewer_disagreements": [
+      "coverage_limit"
+    ]
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 1.0,
+      "deductible": 1.0,
+      "endorsements": 0.95,
+      "exclusions": 1.0,
+      "policy_type": 1.0,
+      "premium_amount": 1.0
+    },
+    "decision": "spot_check",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-004",
+    "policy_type": "home",
+    "reason": "stratified drift-detection sample",
+    "reviewer_disagreements": []
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 0.99,
+      "deductible": 0.95,
+      "endorsements": 0.85,
+      "exclusions": 0.99,
+      "policy_type": 0.99,
+      "premium_amount": 0.99
+    },
+    "decision": "human_review",
+    "fields_below_threshold": [
+      "endorsements"
+    ],
+    "integration_failures": [],
+    "policy_id": "POL-2025-005",
+    "policy_type": "home",
+    "reason": "fields_below_threshold=['endorsements']",
+    "reviewer_disagreements": []
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 1.0,
+      "deductible": 0.95,
+      "endorsements": 0.95,
+      "exclusions": 1.0,
+      "policy_type": 1.0,
+      "premium_amount": 1.0
+    },
+    "decision": "spot_check",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-006",
+    "policy_type": "umbrella",
+    "reason": "stratified drift-detection sample",
+    "reviewer_disagreements": []
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 1.0,
+      "deductible": 1.0,
+      "endorsements": 0.95,
+      "exclusions": 1.0,
+      "policy_type": 1.0,
+      "premium_amount": 1.0
+    },
+    "decision": "auto_approve",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-007",
+    "policy_type": "umbrella",
+    "reason": "all confidence at/above threshold, reviewer agrees, integration clean",
+    "reviewer_disagreements": []
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 0.98,
+      "deductible": 0.98,
+      "endorsements": 0.9,
+      "exclusions": 0.92,
+      "policy_type": 0.95,
+      "premium_amount": 0.98
+    },
+    "decision": "human_review",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-008",
+    "policy_type": "other",
+    "reason": "reviewer_disagreement=['policy_type']",
+    "reviewer_disagreements": [
+      "policy_type"
+    ]
+  },
+  {
+    "confidence_summary": {
+      "coverage_limit": 0.95,
+      "deductible": 0.95,
+      "endorsements": 0.9,
+      "exclusions": 0.95,
+      "policy_type": 0.95,
+      "premium_amount": 0.95
+    },
+    "decision": "human_review",
+    "fields_below_threshold": [],
+    "integration_failures": [],
+    "policy_id": "POL-2025-010",
+    "policy_type": "home",
+    "reason": "reviewer_disagreement=['policy_type']",
+    "reviewer_disagreements": [
+      "policy_type"
+    ]
+  }
+]

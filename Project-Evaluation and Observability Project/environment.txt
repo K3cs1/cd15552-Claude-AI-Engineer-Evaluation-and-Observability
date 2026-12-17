@@ -1,0 +1,48 @@
+Environment
+===========
+Python (all three venvs): Python 3.13.5          (`python3 --version` inside WSL)
+OS:                       Debian GNU/Linux 13 (trixie) on WSL2, kernel 6.18.40.1-microsoft-standard-WSL2
+Host OS:                  Microsoft Windows 11 Enterprise [Version 10.0.26200.10251]
+Date run:                 2026-12-17 (runs between 13:52Z and 14:10Z UTC)
+
+Where each system ran from (the final-exercise solution/ folders, per README.md):
+  01  Build a Validated, Routed Insurance Policy Extraction Pipeline/04-hitl-routing/solution
+  02  Build a Resilient Mortgage Document Extraction System/04-validate-mathematical-consistency/solution
+  03  Investigate Supply Chain Risk with Multi-Source Synthesis/03-resilient-coordinator/solution
+
+Venv setup
+----------
+Each project has its own venv, installed with `pip install -e ".[dev]"` from the solution folder.
+The commands in the evidence files are the Linux forms from the Instructions (`.venv/bin/...`).
+
+- The repo's existing `.venv` folders were Linux venvs copied from `starter/` paths, and their
+  interpreter links were broken, so I recreated them.
+- Building a venv across the WSL `/mnt/c` bridge is very slow, so each venv lives on WSL's native
+  filesystem (`~/capstone-venvs/{policy,mortgage,supply}`). Each project's `.venv` is a symlink to
+  its venv, so `.venv/bin/pytest` and the other commands work exactly as written.
+- For supply-chain, CPU-only torch came first
+  (`pip install torch --index-url https://download.pytorch.org/whl/cpu`) to skip the multi-GB CUDA
+  build. sentence-transformers downloaded its embedding model on the first run.
+
+API access
+----------
+- Offline (no key): all three test suites' replay tests, `mortgage-extract --mode replay`,
+  `supply-chain-investigate --offline`, and the calibration report.
+- Live (Vocareum key, base URL https://claude.vocareum.com):
+    * policy test suite including its 3 live tests -> 01-policy-pipeline/tests.txt (48 passed)
+    * policy-extractor pipeline data/policies/ ... -> 01-policy-pipeline/pipeline-run.txt
+    * policy-extractor extract (perturbation)      -> 01-policy-pipeline/perturbation/
+    * mortgage-extract --mode record (perturbation) -> 02-mortgage-extraction/perturbation/
+- Keyless policy suite for comparison: 01-policy-pipeline/tests-offline-no-key.txt (45 passed, 3 skipped).
+- Gotcha I hit: tests/conftest.py loads ANTHROPIC_API_KEY from the project's .env but not
+  ANTHROPIC_BASE_URL. Without the base URL exported, the 3 live tests send the voc- key to
+  api.anthropic.com and fail with "401 Invalid bearer token". Exporting
+  ANTHROPIC_BASE_URL=https://claude.vocareum.com, as the setup guide says, fixes it.
+
+Models used by the code (unchanged): extractor claude-haiku-4-5-20251001, reviewer claude-sonnet-5
+(policy); claude-haiku-4-5-20251001 (mortgage). I checked both against the Vocareum gateway first.
+
+Screenshots
+-----------
+Each `screenshots/*.png` is a terminal-style render of the capture file named in its title bar,
+made with Pillow from the saved .txt output. Nothing in them was retyped or edited.

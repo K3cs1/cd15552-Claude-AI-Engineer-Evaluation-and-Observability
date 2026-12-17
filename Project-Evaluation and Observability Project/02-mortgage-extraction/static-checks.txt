@@ -1,0 +1,8 @@
+$ .venv/bin/mypy mortgage_extractor/
+Success: no issues found in 11 source files
+[exit code: 0]
+
+$ .venv/bin/ruff check mortgage_extractor/ tests/
+All checks passed!
+[exit code: 0]
+
